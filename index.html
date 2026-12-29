@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>School Information</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
+  <style>
+    :root {
+      --ink: #111;
+      --muted: #5f6368;
+      --line: #e8e0d5;
+      --cream: #f7f2ec;
+      --field: #7f97a8;
+      --accent: #b5121b;
+      --accent-dark: #8f0d15;
+      --error: #a5281b;
+      --elementary: #1f9d63;
+      --middle: #c9780f;
+      --high: #3a6fd8;
+      --charter: #8a4fd0;
+      --private: #d13b5e;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      background: #fff;
+      color: var(--ink);
+      font: 15px/1.55 Montserrat, "Segoe UI", system-ui, sans-serif;
+    }
+
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    a { color: var(--accent); }
+    h1, h2, h3, h4, p { margin: 0; }
+    h1, h2, h3, h4 { line-height: 1.25; }
+    :focus-visible { outline: 3px solid #e39b2d; outline-offset: 2px; }
+
+    .wrap { max-width: 1240px; margin: auto; padding: 0 24px; }
+
+    /* ---------- Top bar, banner, hero ---------- */
+    .topbar { border-top: 3px solid #1d1f27; border-bottom: 3px solid var(--accent); }
+    .logo { display: flex; align-items: center; gap: 5px; padding: 16px 24px; font-size: 1.3rem; line-height: 1.4; letter-spacing: -.03em; }
+    .logo svg { width: 30px; height: 34px; }
+    .logo b { font-weight: 800; }
+
+    .banner {
+      padding: 9px 24px;
+      background: #fff5da;
+      border-bottom: 1px solid #ecd9a0;
+      text-align: center;
+      font-size: .82rem;
+      font-weight: 600;
+    }
+    .banner b { margin-right: 8px; padding: 3px 9px; background: var(--ink); color: #fff; border-radius: 3px; font-size: .7rem; letter-spacing: .08em; }
+
+    .hero { background: linear-gradient(var(--cream), #fff); border-bottom: 1px solid var(--line); }
+    .hero .wrap { display: flex; justify-content: space-between; align-items: flex-end; gap: 32px; padding-top: 44px; padding-bottom: 78px; }
+    .eyebrow { color: var(--accent-dark); font-size: .76rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { margin: 8px 0 14px; font-size: 2.6rem; font-weight: 700; letter-spacing: -.02em; }
+    .hero p:last-child { max-width: 700px; color: #44484d; font-size: 1.08rem; }
+    .hero svg { flex: 0 0 300px; width: 300px; margin-bottom: -10px; }
+
+    /* ---------- Search card ---------- */
+    main.wrap { padding-bottom: 48px; }
+    .search-card {
+      position: relative;
+      margin-top: -52px;
+      padding: 30px 32px 26px;
+      background: #fff;
+      border: 2px solid var(--line);
+      border-radius: 14px;
+      box-shadow: 0 10px 28px rgba(60, 40, 20, .09);
+    }
+    .search-card h2 { font-size: 1.35rem; }
+    .search-card > p { margin: 6px 0 18px; color: var(--muted); }
+    .search { display: flex; gap: 12px; }
+    .search-field { position: relative; flex: 1; min-width: 0; }
+    .search-field svg { position: absolute; left: 17px; top: 50%; width: 18px; margin-top: -9px; color: var(--muted); }
+
+    input:not([type=checkbox]), select {
+      width: 100%;
+      padding: 12px 14px;
+      border: 2px solid var(--field);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--ink);
+      font-weight: 400;
+    }
+    .search-field input:not([type=checkbox]) { height: 60px; padding-left: 48px; }
+
+    /* ---------- Address suggestions ---------- */
+    .has-suggest { position: relative; }
+    .suggest { position: absolute; left: 0; right: 0; z-index: 1000; margin-top: 4px; background: #fff; border: 2px solid var(--field); border-radius: 8px; box-shadow: 0 10px 24px rgba(0, 0, 0, .16); overflow: hidden; font-size: .92rem; font-weight: 400; }
+    .suggest [role=option] { padding: 10px 14px; cursor: pointer; }
+    .suggest [role=option]:hover, .suggest [aria-selected=true] { background: var(--cream); }
+    .suggest small { display: block; padding: 6px 14px; border-top: 1px solid var(--line); color: var(--muted); text-align: right; }
+
+    .primary {
+      padding: 13px 26px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .primary:hover { background: var(--accent-dark); }
+    .primary:disabled { opacity: .6; cursor: wait; }
+
+    .samples { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; color: var(--muted); font-size: .88rem; }
+    .samples button { padding: 8px 18px; border: 2px solid var(--field); border-radius: 30px; background: #fff; color: #33383d; }
+    .samples button:hover { border-color: var(--ink); }
+    .samples .reset { padding: 4px 8px; border: 0; color: var(--accent-dark); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+    .note { margin: 20px 0 0; padding: 12px 16px; border-left: 4px solid var(--ink); border-radius: 4px; background: var(--cream); }
+    .note.error, .form-error { border-left: 4px solid var(--error); background: #fdecea; color: var(--error); }
+
+    /* ---------- Results ---------- */
+    .results-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: 38px; }
+    .results-head h2 { font-size: 1.75rem; letter-spacing: -.01em; }
+    .sub { margin-top: 6px; color: var(--muted); font-size: .92rem; }
+    .show { display: flex; align-items: center; gap: 10px; flex: none; color: var(--muted); font-size: .88rem; }
+    .show select { width: 210px; }
+
+    .provider { display: flex; align-items: center; gap: 16px; margin: 18px 0 26px; padding: 14px 18px; border: 2px dashed #c9c5bf; border-radius: 8px; color: var(--muted); font-size: .85rem; }
+    .provider b { flex: none; padding: 6px 12px; background: #eee; color: #333; border-radius: 4px; }
+
+    .results { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 26px; align-items: start; }
+    .section-title { font-size: 1.05rem; font-weight: 600; }
+    .group { margin-top: 24px; }
+    .group > h4 { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 1.05rem; font-weight: 600; }
+    .group > h4 small { color: var(--muted); font-weight: 500; }
+    .group > .sub { margin: -4px 0 12px; font-size: .85rem; }
+    .icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 9px; background: var(--ink); color: #fff; }
+    .icon svg { width: 60%; }
+
+    .school {
+      display: block;
+      width: 100%;
+      margin-bottom: 14px;
+      padding: 18px;
+      text-align: left;
+      background: #fff;
+      border: 2px solid var(--line);
+      border-radius: 12px;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .school:hover, .school.active { border-color: var(--accent); box-shadow: 0 6px 18px rgba(60, 40, 20, .12); }
+    .school-top { display: flex; align-items: center; gap: 12px; }
+    .school .icon { width: 46px; height: 46px; }
+    .school strong { display: block; font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
+    .kind { display: block; color: var(--muted); font-size: .76rem; font-weight: 500; letter-spacing: .05em; text-transform: uppercase; }
+    .addr { display: block; margin: 10px 0; color: #44484d; }
+    .pill { display: inline-block; margin-right: 6px; padding: 3px 11px; border: 2px solid var(--ink); border-radius: 20px; background: var(--ink); color: #fff; font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+    .pill.outline { background: #fff; color: var(--ink); }
+    .school-foot { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; margin-top: 12px; color: var(--muted); font-size: .88rem; }
+    .school-foot > :nth-child(2) { text-align: center; }
+    .more { justify-self: end; color: var(--accent-dark); font-size: .8rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+
+    .rating { --r: #6b6f73; --rb: #f1f1f1; justify-self: start; display: inline-flex; align-items: center; gap: 8px; padding-right: 12px; border-radius: 20px; background: var(--rb); color: var(--ink); font-weight: 700; white-space: nowrap; }
+    .rating i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--r); color: #fff; font-style: normal; font-size: .85rem; }
+    .rating.good { --r: #1b8a56; --rb: #e4f5ec; }
+    .rating.mid { --r: #b96a08; --rb: #fff1da; }
+
+    .show-all { width: 100%; padding: 10px; border: 2px solid var(--field); border-radius: 8px; background: #fff; font-weight: 600; }
+    .show-all:hover { border-color: var(--ink); }
+
+    .other { margin-top: 28px; padding: 26px 24px 12px; background: var(--cream); border: 2px solid var(--line); border-radius: 14px; }
+    .other > h3 { margin-bottom: 14px; font-size: 1.3rem; }
+    .other > p { color: #44484d; }
+    .other > p b { color: var(--ink); }
+
+    /* ---------- Map ---------- */
+    .map-card { position: sticky; top: 16px; display: flex; flex-direction: column; height: calc(100vh - 32px); min-height: 420px; max-height: 900px; overflow: hidden; border: 2px solid var(--line); border-radius: 14px; }
+    #map { flex: 1; min-height: 0; background: #f2f4f2; z-index: 0; font-family: inherit; }
+    #map.map-off { display: grid; place-items: center; color: var(--muted); }
+    .legend { padding: 12px 16px; border-top: 2px solid var(--line); font-size: .8rem; color: var(--muted); }
+    .legend span { display: inline-block; margin-right: 14px; color: #33383d; }
+    .legend i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 2px; background: var(--c); }
+    .pin svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .3)); transform-origin: 50% 100%; transition: transform .15s; }
+    .pin.active { z-index: 1000 !important; }
+    .pin.active svg { transform: scale(1.4); }
+    .home { display: grid; place-items: center; background: var(--ink); color: #fff; border: 2px solid #fff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
+    .home svg { width: 18px; }
+
+    /* ---------- Call to action, footer ---------- */
+    .cta { margin-top: 28px; padding: 36px 32px; background: var(--accent); color: #fff; border-radius: 14px; }
+    .cta h2 { font-size: 1.45rem; }
+    .cta p { max-width: 660px; margin-top: 8px; }
+    .cta button { margin-top: 22px; padding: 15px 28px; border: 0; border-radius: 8px; background: #fff; color: var(--accent-dark); font-weight: 700; }
+    .cta button:hover { background: var(--cream); }
+    .cta :focus-visible { outline-color: #ffd34d; }
+
+    footer { margin-top: 40px; padding-top: 28px; border-top: 2px solid #ddd; color: var(--muted); font-size: .85rem; line-height: 1.75; }
+    footer b { color: var(--ink); }
+
+    /* ---------- Dialogs ---------- */
+    dialog { width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 32px); margin: auto; padding: 28px; border: 0; border-radius: 14px; color: var(--ink); overflow: auto; }
+    #leadDialog { width: min(480px, calc(100vw - 24px)); }
+    dialog::backdrop { background: rgba(17, 17, 17, .6); }
+    .dialog-head { display: flex; justify-content: space-between; align-items: start; gap: 14px; margin-bottom: 14px; }
+    .dialog-head h2 { font-size: 1.35rem; }
+    .close { padding: 5px 13px; border: 2px solid var(--field); border-radius: 8px; background: #fff; font-weight: 600; }
+    #leadForm label { display: block; margin-bottom: 12px; font-weight: 600; }
+    #leadForm label.check { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; font-weight: 400; font-size: .88rem; }
+    .check input { margin-top: 4px; align-self: start; accent-color: var(--accent); }
+    .check .field-error { grid-column: 2; }
+    .field-error { display: block; color: var(--error); font-size: .85rem; font-weight: 500; }
+    .form-error { margin: 0 0 12px; padding: 9px 12px; }
+    #leadForm .primary { width: 100%; }
+
+    dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin: 18px 0; padding: 18px; background: var(--cream); border-radius: 10px; }
+    dt { color: var(--muted); font-size: .82rem; }
+    dd { margin: 0; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    #detailBody h3 { margin: 22px 0 6px; font-size: 1.05rem; }
+    #detailBody a { margin-right: 18px; font-weight: 600; }
+
+    @media (max-width: 860px) {
+      .hero svg { display: none; }
+      h1 { font-size: 2rem; }
+      .results { grid-template-columns: minmax(0, 1fr); }
+      .map-card { position: static; order: -1; height: 380px; min-height: 0; }
+    }
+
+    @media (max-width: 560px) {
+      .wrap, .logo { padding-left: 16px; padding-right: 16px; }
+      .hero .wrap { padding-top: 30px; }
+      .search-card { padding: 22px 18px; }
+      .search, .results-head, .provider { flex-direction: column; align-items: stretch; }
+      .search-field { flex: none; }
+      .provider b { align-self: start; }
+      .show select { width: auto; flex: 1; }
+      .other { padding: 20px 14px 6px; }
+      .cta { padding: 26px 20px; }
+      dialog { padding: 18px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="topbar">
+    <!-- Drawn stand-in for the dpishowcase logo: replace with the official logo file. -->
+    <div class="logo">
+      <svg viewBox="0 0 30 34" aria-hidden="true"><circle cx="21" cy="8" r="7" fill="#ffc20e"/><path d="M11 11a10 10 0 0 1 10 10v10H11a10 10 0 0 1 0-20z" fill="#ee1c25"/></svg>
+      <span><b>dpi</b>showcase</span>
+    </div>
+  </div>
+  <div class="banner" id="devBanner" hidden><b>SAMPLE</b><span id="devNote"></span></div>
+
+  <header class="hero">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">School information</p>
+        <h1>See which schools are in your area</h1>
+        <p>Search by street address to see the elementary, middle and high schools near that property, plus charter and private schools nearby.</p>
+      </div>
+      <svg viewBox="0 0 300 170" fill="#fff" stroke="#1a1a1a" stroke-width="3" stroke-linejoin="round" aria-hidden="true">
+        <path d="M0 166h300" stroke="#e3d9c9" stroke-width="5"/>
+        <path d="M12 164v-48l33-26 33 26v48z"/><path d="M33 136h13v28H33z" fill="#1a1a1a"/>
+        <path d="M214 164v-58l33-28 33 28v58z"/><path d="M235 132h15v32h-15z" fill="#1a1a1a"/>
+        <path d="M74 164V74l66-40 66 40v90z"/><path d="M118 114h44v50h-44z" fill="#f7f2ec"/>
+        <circle cx="140" cy="71" r="14"/><path d="M140 62v9h7" fill="none"/>
+        <path d="M140 34V3"/><path d="M141 4h28l-7 8 7 8h-28z" fill="#b5121b" stroke="none"/>
+        <path d="M283 148v16"/><circle cx="283" cy="145" r="14" fill="#ead9a2" stroke="none"/>
+      </svg>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="search-card">
+      <h2>Where is the home?</h2>
+      <p>Enter a full street address to see the schools closest to it. A city or ZIP code shows all the schools in that area.</p>
+      <form class="search" id="searchForm">
+        <div class="search-field has-suggest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+          <input id="q" aria-label="Address, city or ZIP code" placeholder="Street address, city and state, or ZIP code"
+            minlength="3" maxlength="200" autocomplete="off" required>
+        </div>
+        <button class="primary" id="searchBtn">Find schools</button>
+      </form>
+      <div class="samples" id="samples">
+        <span>Try a sample:</span>
+        <button type="button" data-q="Miami, FL">Miami, FL</button>
+        <button type="button" data-q="33133">ZIP 33133</button>
+        <button type="button" data-q="99999" data-mock hidden>99999 (no results)</button>
+        <button type="button" data-q="zzz" data-mock hidden>error state</button>
+        <button type="button" class="reset" id="resetBtn">Reset</button>
+      </div>
+    </section>
+
+    <p class="note" id="status" role="status" hidden></p>
+
+    <section id="results" hidden>
+      <div class="results-head">
+        <div>
+          <h2 id="resultsTitle"></h2>
+          <p class="sub" id="resultsSub"></p>
+        </div>
+        <label class="show">Show <select id="filter"></select></label>
+      </div>
+      <div class="provider"><b>SchoolDigger</b><span><span id="attribution"></span> Ratings are SchoolDigger stars, out of 5.
+        <a href="https://www.schooldigger.com" target="_blank" rel="noopener noreferrer">Visit SchoolDigger.com</a></span></div>
+      <div class="results">
+        <div id="list"></div>
+        <div class="map-card">
+          <div id="map" aria-label="Map of schools"></div>
+          <div class="legend"><div id="legend"></div>Pins show school locations, not attendance zones.</div>
+        </div>
+      </div>
+      <section class="cta">
+        <h2>Thinking about a move in this area?</h2>
+        <p>A local Realtor can walk you through homes for sale nearby and help you confirm school assignment directly with the district.</p>
+        <button type="button" id="ctaBtn">Talk to a local Realtor about homes in this area</button>
+        <p id="ctaNote" role="status"></p>
+      </section>
+    </section>
+
+    <footer><b>Good to know.</b> School information is provided for general reference only and may be out of date. Schools are listed by location, not by attendance zone. Attendance zones are set by the school district and can change. Please <b>verify enrollment and boundaries directly with the school district</b>. Ratings come from third-party sources and are not an endorsement or a guarantee of quality. We don't recommend or steer toward any neighborhood or home based on school characteristics.</footer>
+  </main>
+
+  <dialog id="leadDialog" aria-labelledby="leadTitle">
+    <div class="dialog-head">
+      <h2 id="leadTitle"></h2><button class="close" type="button" data-close>Close</button>
+    </div>
+    <form id="leadForm" novalidate>
+      <p class="form-error" id="leadError" role="alert" hidden></p>
+      <label>Full name <input name="full_name" autocomplete="name" maxlength="120"></label>
+      <label>Email <input name="email" type="email" autocomplete="email" maxlength="254"></label>
+      <label>Phone <input name="phone" type="tel" autocomplete="tel"></label>
+      <label class="has-suggest">Residential address <input name="address" aria-label="Residential address" autocomplete="off" maxlength="300"
+          placeholder="Street, city, state and zip"></label>
+      <!-- Consent wording is a placeholder: have the client's attorney approve it before launch. -->
+      <label class="check"><input type="checkbox" name="consent_contact"><span>I agree to be contacted by a Realtor by
+          email or phone.</span></label>
+      <label class="check"><input type="checkbox" name="consent_sms"><span>I also agree to receive text messages
+          (optional). Message and data rates may apply.</span></label>
+      <button class="primary" id="leadBtn"></button>
+    </form>
+  </dialog>
+
+  <dialog id="detailDialog" aria-labelledby="detailTitle">
+    <div class="dialog-head">
+      <h2 id="detailTitle"></h2><button class="close" type="button" data-close>Close</button>
+    </div>
+    <div id="detailBody" aria-live="polite"></div>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+    const API = location.protocol === "file:" ? "http://localhost:8000" : "";
+    const GROUPS = { elementary: "Elementary", middle: "Middle", high: "High", charter: "Charter", private: "Private" };
+    const $ = id => document.getElementById(id);
+    const form = $("leadForm");
+    let data = null, filter = "all", activeId = null, expanded = new Set(), pending = null, lastQuery = "", map = null, layer = null;
+    let token = sessionStorage.getItem("leadToken");
+
+    // Static markup only: never put API data in these strings.
+    const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    const ICONS = {
+      elementary: svg('<path d="M3 11 12 4l9 7v9H3z"/><path d="M9 20v-6h6v6"/>'),
+      middle: svg('<path d="M4 20V10h16v10zM8 10V6l4-3 4 3v4M10 20v-5h4v5"/>'),
+      high: svg('<path d="m2 9 10-5 10 5-10 5zM6 11.5V17c3.5 2.5 8.500 2.500 12 0v-5.500"/>'),
+      charter: svg('<path d="m12 3 2.700 5.800 6.300.8-4.600 4.400 1.200 6.300L12 17.200l-5.600 3.100 1.200-6.300L3 9.600l6.300-.8z"/>'),
+      private: svg('<path d="M12 3 4.500 6v6c0 4.500 3 7.500 7.500 9 4.500-1.500 7.500-4.500 7.500-9V6z"/>')
+    };
+
+    // Text always goes in through textContent, so API data can never inject HTML.
+    function el(tag, props = {}, ...kids) {
+      const n = Object.assign(document.createElement(tag), props);
+      n.append(...kids.filter(k => k != null));
+      return n;
+    }
+    function note(id, text, isError = false) {
+      $(id).textContent = text || ""; $(id).hidden = !text; $(id).classList.toggle("error", isError);
+    }
+    function banner(mockData, mockLocation) {
+      const text = mockData ? "Sample data for demo: ratings, addresses and figures are not real."
+        : mockLocation ? "Test mode: every Miami address is placed in downtown Miami until a Google key is added." : "";
+      $("devNote").textContent = text; $("devBanner").hidden = !text;
+    }
+
+    async function api(path, options = {}) {
+      let res, body;
+      try { res = await fetch(API + path, options); body = await res.json(); }
+      catch { throw { message: "We couldn't reach the school service. Please try again." }; }
+      if (!res.ok) throw { ...body, message: body.message || "Something went wrong. Please try again." };
+      return body;
+    }
+    const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+    /* ---------- Address suggestions (Google Places, through our backend) ---------- */
+    function addSuggestions(input, listId) {
+      let timer, request = 0, active = -1;
+      const options = el("div", { id: listId });
+      const box = el("div", { className: "suggest", hidden: true }, options, el("small", { textContent: "Powered by Google" }));
+      options.setAttribute("role", "listbox");
+      options.setAttribute("aria-label", "Address suggestions");
+      input.after(box);
+      for (const [k, v] of Object.entries({ role: "combobox", "aria-autocomplete": "list", "aria-controls": listId, "aria-expanded": "false" })) input.setAttribute(k, v);
+
+      function close() {
+        clearTimeout(timer); request++; active = -1;
+        box.hidden = true;
+        input.setAttribute("aria-expanded", "false");
+        input.removeAttribute("aria-activedescendant");
+      }
+      function choose(text) { input.value = text; close(); }
+      function mark(i) {
+        active = i;
+        [...options.children].forEach((o, n) => o.setAttribute("aria-selected", n === i));
+        input.setAttribute("aria-activedescendant", options.children[i].id);
+      }
+      input.addEventListener("input", () => {
+        close();
+        const q = input.value.trim();
+        if (q.length < 3 || /^\d+$/.test(q)) return;  // a ZIP or a bare house number needs no suggestions
+        const id = request;
+        timer = setTimeout(async () => {
+          const found = await api("/api/autocomplete?q=" + encodeURIComponent(q)).catch(() => null);
+          if (id !== request || !found?.suggestions.length) return;
+          options.replaceChildren(...found.suggestions.map((text, i) => {
+            const o = el("div", { id: `${listId}-${i}`, textContent: text, onclick: e => { e.preventDefault(); choose(text); } });
+            o.setAttribute("role", "option");
+            o.setAttribute("aria-selected", "false");
+            return o;
+          }));
+          box.style.top = `${input.offsetTop + input.offsetHeight}px`;
+          box.hidden = false;
+          input.setAttribute("aria-expanded", "true");
+        }, 300);
+      });
+      input.addEventListener("keydown", e => {
+        if (box.hidden) return;
+        const n = options.children.length;
+        if (e.key === "ArrowDown") { e.preventDefault(); mark((active + 1) % n); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); mark(active <= 0 ? n - 1 : active - 1); }
+        else if (e.key === "Enter" && active >= 0) { e.preventDefault(); choose(options.children[active].textContent); }
+        else if (e.key === "Escape") { e.preventDefault(); close(); }
+      });
+      box.addEventListener("mousedown", e => e.preventDefault());  // keep focus in the input while clicking
+      input.addEventListener("blur", close);
+      input.form.addEventListener("submit", close);
+    }
+    addSuggestions($("q"), "qSuggestions");
+    addSuggestions(form.elements.address, "addressSuggestions");
+
+    /* ---------- Search ---------- */
+    let searchRequest = 0;
+    $("searchForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const q = $("q").value.trim();
+      if (/^\d+\s+\S+/.test(q)) return openLead({ type: "address", address: q });
+      const id = ++searchRequest;
+      $("searchBtn").disabled = true;
+      $("results").hidden = true;
+      note("status", "Searching…");
+      try {
+        const found = await api("/api/search?q=" + encodeURIComponent(q));
+        if (id !== searchRequest) return;
+        lastQuery = q;
+        showResults(found);
+      } catch (err) {
+        if (id !== searchRequest) return;
+        note("status", "");
+        if (err.redirect === "find_schools") openLead({ type: "address", address: q });
+        else note("status", err.message, true);
+      } finally { if (id === searchRequest) $("searchBtn").disabled = false; }
+    });
+    $("samples").addEventListener("click", e => {
+      const q = e.target.dataset.q;
+      if (q) { $("q").value = q; $("searchForm").requestSubmit(); }
+    });
+    $("resetBtn").addEventListener("click", () => {
+      searchRequest++;
+      $("searchBtn").disabled = false;
+      $("q").value = "";
+      $("results").hidden = true;
+      note("status", "");
+      $("q").focus();
+    });
+    api("/api/health").then(h => {
+      banner(h.mock_schools, h.mock_location);
+      // These two searches only do something special when the backend is fully in mock mode.
+      if (h.mock_schools && h.mock_location) document.querySelectorAll("[data-mock]").forEach(b => { b.hidden = false; });
+    }).catch(() => { });
+
+    /* ---------- Lead form ---------- */
+    function openLead(p) {
+      pending = p;
+      const address = p.type === "address", agent = p.type === "agent";
+      $("leadTitle").textContent = address ? "Tell us about you to see nearby schools" : agent ? "Talk to a local Realtor" : `See details for ${p.school.name}`;
+      $("leadBtn").textContent = address ? "Find schools" : agent ? "Contact me" : "View school";
+      if (address) form.elements.address.value = p.address;
+      clearErrors();
+      $("leadDialog").showModal();
+    }
+    function clearErrors() {
+      form.querySelectorAll(".field-error").forEach(n => n.remove());
+      form.querySelectorAll("[aria-invalid]").forEach(n => n.removeAttribute("aria-invalid"));
+      $("leadError").hidden = true;
+    }
+    function fieldErrors(errors) {
+      for (const [name, message] of Object.entries(errors)) {
+        const input = form.elements[name];
+        if (!input) { $("leadError").textContent = message; $("leadError").hidden = false; continue; }
+        input.setAttribute("aria-invalid", "true");
+        input.parentElement.append(el("span", { className: "field-error", textContent: message }));
+      }
+      form.querySelector("[aria-invalid]")?.focus();
+    }
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      clearErrors();
+      const f = form.elements;
+      const lead = {
+        full_name: f.full_name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(),
+        address: f.address.value.trim(), consent_contact: f.consent_contact.checked, consent_sms: f.consent_sms.checked
+      };
+      const errors = {};
+      if (lead.full_name.length < 2) errors.full_name = "Enter your full name.";
+      if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(lead.email)) errors.email = "Enter a valid email address.";
+      if (!/^1?[2-9]\d{9}$/.test(lead.phone.replace(/\D/g, ""))) errors.phone = "Enter a valid 10-digit US phone number.";
+      if (lead.address.length < 5) errors.address = "Enter your full street address.";
+      if (!lead.consent_contact) errors.consent_contact = "Please agree to be contacted to continue.";
+      if (Object.keys(errors).length) return fieldErrors(errors);
+
+      const job = pending;
+      $("leadBtn").disabled = true;
+      try {
+        const res = job.type === "address"
+          ? await post("/api/find-schools", lead)
+          : await post("/api/leads", { ...lead, school_id: job.school?.id, search_query: job.type === "agent" ? `${lastQuery} (asked to talk about homes in this area)` : lastQuery });
+        token = res.lead_token;
+        sessionStorage.setItem("leadToken", token);
+        $("leadDialog").close();
+        if (job.type === "address") { $("q").value = lead.address; lastQuery = lead.address; showResults(res); }
+        else if (job.type === "agent") $("ctaNote").textContent = "Thank you. Your request has been sent.";
+        else openSchool(job.school);
+      } catch (err) {
+        if (Array.isArray(err.detail))
+          fieldErrors(Object.fromEntries(err.detail.map(d => [d.loc.at(-1), d.msg.replace(/^Value error, /, "")])));
+        else fieldErrors({ _form: err.message });
+      } finally { $("leadBtn").disabled = false; }
+    });
+
+    /* ---------- Results ---------- */
+    function showResults(d) {
+      data = d; filter = "all"; activeId = null; expanded.clear();
+      $("ctaNote").textContent = "";
+      banner(d.mock_data, d.mock_location);
+      if (d.no_results) { $("results").hidden = true; return note("status", d.message); }
+      const s = d.search, near = s.type === "address";
+      note("status", s.did_you_mean ? `Showing results for ${s.did_you_mean}. Not right? Check your spelling and search again.` : "");
+      $("resultsTitle").textContent = (near ? "Schools near " : "Schools in ") + s.formatted_address;
+      const districts = (d.school_districts || []).map(x => `${x.name} (grades ${x.grades})`).join("; ");
+      $("resultsSub").textContent = [near && `Within ${s.radius_miles} miles`, districts && `School district: ${districts}`].filter(Boolean).join(" · ");
+      $("attribution").textContent = d.attribution;
+      const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
+      $("filter").replaceChildren(el("option", { value: "all", textContent: `All schools (${total})` }),
+        ...Object.entries(GROUPS).map(([k, label]) => el("option", { value: k, textContent: `${label} (${d.counts[k]})` })));
+      $("legend").replaceChildren(...Object.entries(GROUPS).map(([k, label]) => legendItem(label, `var(--${k})`)),
+        ...(near ? [legendItem("Address", "var(--ink)")] : []));
+      $("results").hidden = false;
+      render();
+    }
+    function legendItem(label, color) {
+      const swatch = el("i");
+      swatch.style.setProperty("--c", color);
+      return el("span", {}, swatch, label);
+    }
+    $("filter").addEventListener("change", e => { filter = e.target.value; render(); });
+    $("ctaBtn").addEventListener("click", () => openLead({ type: "agent" }));
+
+    const PER_GROUP = 5;  // a city can return 200 schools, so long groups start collapsed
+    function render() {
+      const near = data.search.type === "address";
+      const shown = Object.keys(GROUPS).filter(k => (filter === "all" || filter === k) && data.schools[k].length);
+      const isOther = k => k === "charter" || k === "private";
+      const zoned = shown.filter(k => !isOther(k)), other = shown.filter(isOther), nodes = [];
+      if (zoned.length) nodes.push(
+        el("h3", { className: "section-title", textContent: near ? "Public schools near this address" : "Public schools in this area" }),
+        el("p", { className: "sub", textContent: data.disclaimer || "Search a street address to see distances. Always verify school assignment with the district." }),
+        ...zoned.map(group));
+      if (other.length) nodes.push(el("section", { className: "other" },
+        el("h3", { textContent: near ? "Other options near this address" : "Other options in this area" }),
+        el("p", {}, "Charter and private schools are ", el("b", { textContent: "not assigned by attendance zone" }), ". Admission is typically by application or enrollment."),
+        ...other.map(group)));
+      $("list").replaceChildren(...(nodes.length ? nodes : [el("p", { textContent: "No schools of this type were found here." })]));
+      drawMap(shown);
+      setActive(activeId);
+    }
+    function icon(k) { return el("span", { className: "icon", innerHTML: ICONS[k] }); }
+    function group(k) {
+      const all = data.schools[k], open = expanded.has(k) || filter === k || all.length <= PER_GROUP;
+      const sub = { charter: "Public, independently operated", private: "Independent, tuition-based. Ratings are often unavailable." }[k];
+      const box = el("div", { className: "group" },
+        el("h4", {}, icon(k), `${GROUPS[k]} Schools`, el("small", { textContent: `(${all.length})` })),
+        sub ? el("p", { className: "sub", textContent: sub }) : null,
+        ...(open ? all : all.slice(0, PER_GROUP)).map(s => card(s, k)));
+      if (!open) box.append(el("button", {
+        type: "button", className: "show-all", textContent: `Show all ${all.length} ${GROUPS[k].toLowerCase()} schools`,
+        onclick: () => {
+          expanded.add(k);
+          const full = group(k);
+          box.replaceWith(full);
+          full.querySelectorAll(".school")[PER_GROUP].focus();
+        }
+      }));
+      return box;
+    }
+    function rating(stars) {
+      if (stars == null) return el("span", { className: "rating" }, el("i", { textContent: "–" }), "Not rated");
+      return el("span", { className: "rating " + (stars >= 4 ? "good" : stars >= 2 ? "mid" : ""), title: "SchoolDigger rating" }, el("i", { textContent: "★" }), `${stars}/5`);
+    }
+    function card(s, k) {
+      const other = k === "charter" || k === "private";
+      const b = el("button", { type: "button", className: "school", onclick: () => openSchool(s) },
+        el("span", { className: "school-top" }, icon(k),
+          el("span", {}, el("strong", { textContent: s.name }), el("span", { className: "kind", textContent: `${GROUPS[k]} · Grades ${s.grades}` }))),
+        el("span", { className: "addr", textContent: s.address }),
+        el("span", { className: other ? "pill outline" : "pill", textContent: other ? "Not a zoned school" : "Public school" }),
+        s.is_magnet ? el("span", { className: "pill outline", textContent: "Magnet" }) : null,
+        el("span", { className: "school-foot" }, rating(s.rank_stars),
+          el("span", { textContent: s.distance_miles != null ? `${s.distance_miles} mi away` : s.students ? `${s.students.toLocaleString()} students` : "" }),
+          el("span", { className: "more", textContent: "Details →" })));
+      b.dataset.id = s.id;
+      b.addEventListener("mouseenter", () => highlightPin(s.id));
+      b.addEventListener("mouseleave", () => highlightPin(activeId));
+      b.addEventListener("focus", () => highlightPin(s.id));
+      b.addEventListener("blur", () => highlightPin(activeId));
+      return b;
+    }
+    const pins = new Map();
+    function highlightPin(id) { pins.forEach((m, key) => m.getElement()?.classList.toggle("active", key === id)); }
+    function setActive(id) {
+      activeId = id;
+      document.querySelectorAll(".school").forEach(c => c.classList.toggle("active", c.dataset.id === id));
+      highlightPin(id);
+    }
+    function drawMap(shown) {
+      if (!window.L) { $("map").className = "map-off"; $("map").textContent = "The map couldn't be loaded."; return; }
+      if (!map) {
+        map = L.map("map");
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+        layer = L.featureGroup().addTo(map);
+      }
+      map.invalidateSize();
+      layer.clearLayers();
+      pins.clear();
+      const c = data.search.center;
+      // Set a view first: Leaflet only creates marker elements once the map has one.
+      map.setView([c.lat, c.lng], 12, { animate: false });
+      for (const k of shown) for (const s of data.schools[k]) {
+        if (s.lat == null || s.lng == null) continue;
+        const pin = L.divIcon({
+          className: "pin", iconSize: [28, 36], iconAnchor: [14, 36], tooltipAnchor: [0, -34],
+          html: `<svg viewBox="0 0 28 36"><path d="M14 1C6.800 1 1 6.800 1 14c0 9.500 13 21 13 21s13-11.500 13-21C27 6.800 21.200 1 14 1z" fill="var(--${k})" stroke="#fff" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="#fff"/></svg>`
+        });
+        pins.set(s.id, L.marker([s.lat, s.lng], { icon: pin, alt: s.name }).bindTooltip(el("span", { textContent: s.name }), { direction: "top" })
+          .on("click", () => openSchool(s)).addTo(layer));
+      }
+      if (data.search.type === "address")
+        L.marker([c.lat, c.lng], { icon: L.divIcon({ className: "home", iconSize: [30, 30], html: ICONS.elementary }), alt: "Your search location" })
+          .bindTooltip("Your search location", { direction: "top", offset: [0, -14] }).addTo(layer);
+      if (layer.getLayers().length) map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 15, animate: false });
+    }
+
+    /* ---------- School details (lightbox) ---------- */
+    let detailRequest = 0;
+    async function openSchool(s) {
+      if (!token) return openLead({ type: "school", school: s });
+      setActive(s.id);
+      const id = ++detailRequest, box = $("detailDialog");
+      $("detailTitle").textContent = s.name;
+      $("detailBody").replaceChildren(el("p", { textContent: "Loading school details…" }));
+      if (!box.open) box.showModal();
+      try {
+        const d = await api("/api/schools/" + encodeURIComponent(s.id), { headers: { "X-Lead-Token": token } });
+        if (id === detailRequest) renderDetail(d);
+      } catch (err) {
+        if (id !== detailRequest) return;
+        if (err.error === "lead_required") {
+          token = null; sessionStorage.removeItem("leadToken");
+          box.close();
+          return openLead({ type: "school", school: s });
+        }
+        $("detailBody").replaceChildren(el("p", { className: "note error", textContent: err.message }));
+      }
+    }
+    const percent = v => { const n = v && typeof v === "object" ? v.percentMetStandard : v; return typeof n === "number" ? `${Math.round(n)}%` : "–"; };
+    function link(url, text) { return /^https?:\/\//i.test(url || "") ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer", textContent: text }) : null; }
+    function table(heads, rows) {
+      const cell = (tag, v, i) => el(tag, { textContent: v ?? "–", className: i ? "num" : "" });
+      return el("table", {}, el("thead", {}, el("tr", {}, ...heads.map((h, i) => cell("th", h, i)))),
+        el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map((v, i) => cell("td", v, i))))));
+    }
+    function renderDetail(d) {
+      const latest = d.yearly_details[0] || {};
+      const type = d.is_private ? "Private" : d.is_charter ? "Public charter" : d.is_magnet ? "Public magnet" : "Public";
+      const facts = [["Type", type], ["Grades", d.grades], ["Phone", d.phone], ["District", d.district],
+      ["Students", d.students?.toLocaleString()], ["Students per teacher", latest.pupilTeacherRatio],
+      ["SchoolDigger rating", d.rank_stars != null ? `${d.rank_stars} of 5 stars` : null], ["Rank", d.rank]].filter(f => f[1] != null && f[1] !== "");
+      const out = [el("p", { className: "sub", textContent: d.address }),
+      el("dl", {}, ...facts.map(([k, v]) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v })))),
+      el("p", {}, link(d.website, "School website"), link(d.schooldigger_url, "View on SchoolDigger"))];
+      if (d.test_scores.length) {
+        // Grade "13" is undocumented; it appears on course exams (Algebra 1, Civics), so no grade is shown.
+        const year = Math.max(...d.test_scores.map(t => t.year || 0));
+        out.push(el("h3", { textContent: `Test scores, ${year}` }), el("p", { className: "sub", textContent: "Students who met the state standard" }),
+          table(["Subject", "Grade", "School", "State"], d.test_scores.filter(t => t.year === year)
+            .map(t => [t.subject, t.grade === "13" ? null : t.grade, percent(t.schoolTestScore), percent(t.stateTestScore)])));
+      }
+      if (d.yearly_details.length > 1)
+        out.push(el("h3", { textContent: "Enrollment by year" }), table(["School year ending", "Students", "Students per teacher"],
+          d.yearly_details.map(y => [y.year, y.numberOfStudents?.toLocaleString(), y.pupilTeacherRatio])));
+      out.push(el("p", { className: "note", textContent: d.disclaimer, style: "margin-top:18px" }), el("p", { className: "sub", textContent: d.attribution }));
+      $("detailBody").replaceChildren(...out);
+    }
+
+    document.querySelectorAll("dialog").forEach(d => d.addEventListener("click", e => {
+      if (e.target.closest("[data-close]")) d.close();
+    }));
+    $("detailDialog").addEventListener("click", e => {  // click outside closes the details, but not a half-filled form
+      const r = e.currentTarget.getBoundingClientRect();
+      if (e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) e.currentTarget.close();
+    });
+  </script>
+</body>
+
+</html>

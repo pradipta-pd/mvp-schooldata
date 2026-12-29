@@ -1,0 +1,6 @@
+.env
+*.db
+leads.db
+/virtualenv/
+.venv/
+/__pycache__/
