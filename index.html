@@ -406,7 +406,63 @@
     }
     const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-    /* ---------- Address suggestions (Google Places, through our backend) ---------- */
+    /* ---------- Google: address lookup and suggestions, in the browser ---------- */
+    const UNAVAILABLE = { message: "Location search is unavailable. Please try again." };
+    let googleRefused;
+    const refused = new Promise((_, reject) => { googleRefused = () => reject(UNAVAILABLE); });
+    refused.catch(() => { });
+    window.gm_authFailure = googleRefused;  // Google calls this when it rejects the key; the reason is in the console
+
+    const config = api("/api/config");
+    config.catch(() => { });
+    let mapsLoading = null;
+    async function googleLibrary(library) {  // resolves to null in test mode, when there is no key
+      const { google_maps_key: key } = await config;
+      if (!key) return null;
+      mapsLoading ??= new Promise((resolve, reject) => {
+        window.googleReady = resolve;
+        const src = "https://maps.googleapis.com/maps/api/js?" + new URLSearchParams({ key, v: "weekly", loading: "async", callback: "googleReady" });
+        document.head.append(el("script", { src, async: true, onerror: () => { mapsLoading = null; reject(UNAVAILABLE); } }));
+      });
+      await Promise.race([mapsLoading, refused]);
+      return Promise.race([window.google.maps.importLibrary(library), refused]);
+    }
+    function toLocation(r) {
+      const is = (...types) => types.some(t => r.types.includes(t));
+      const part = (type, name = "long_name") => r.address_components.find(c => c.types.includes(type))?.[name] ?? null;
+      return {
+        kind: is("postal_code") ? "zip"
+          : is("locality", "sublocality", "administrative_area_level_3", "neighborhood") ? "city"
+          : is("street_address", "premise", "subpremise", "route", "establishment", "point_of_interest") ? "address" : "other",
+        formatted_address: r.formatted_address, lat: r.geometry.location.lat(), lng: r.geometry.location.lng(),
+        state: part("administrative_area_level_1", "short_name"),
+        city: part("locality") || part("sublocality") || part("administrative_area_level_3"),
+        zip: part("postal_code"), partial_match: !!r.partial_match
+      };
+    }
+    const located = new Map();
+    async function locate(address) {
+      if (located.has(address)) return located.get(address);
+      const lib = await googleLibrary("geocoding");
+      if (!lib) return null;
+      try {
+        const { results } = await Promise.race([new lib.Geocoder().geocode({ address, componentRestrictions: { country: "US" } }), refused]);
+        const place = toLocation(results[0]);
+        located.set(address, place);
+        return place;
+      } catch (err) {
+        if (err.code === "ZERO_RESULTS") throw { message: "We couldn't find that location. Please check the spelling and try again." };
+        console.error("Google geocoding failed", err);
+        throw UNAVAILABLE;
+      }
+    }
+    async function suggest(input) {
+      const lib = await googleLibrary("places");
+      if (!lib) return [];
+      const { suggestions } = await Promise.race([lib.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input, includedRegionCodes: ["us"] }), refused]);
+      return suggestions.filter(s => s.placePrediction).map(s => s.placePrediction.text.text);
+    }
+
     function addSuggestions(input, listId) {
       let timer, request = 0, active = -1;
       const options = el("div", { id: listId });
@@ -434,9 +490,9 @@
         if (q.length < 3 || /^\d+$/.test(q)) return;  // a ZIP or a bare house number needs no suggestions
         const id = request;
         timer = setTimeout(async () => {
-          const found = await api("/api/autocomplete?q=" + encodeURIComponent(q)).catch(() => null);
-          if (id !== request || !found?.suggestions.length) return;
-          options.replaceChildren(...found.suggestions.map((text, i) => {
+          const found = await suggest(q).catch(() => []);
+          if (id !== request || !found.length) return;
+          options.replaceChildren(...found.map((text, i) => {
             const o = el("div", { id: `${listId}-${i}`, textContent: text, onclick: e => { e.preventDefault(); choose(text); } });
             o.setAttribute("role", "option");
             o.setAttribute("aria-selected", "false");
@@ -473,7 +529,10 @@
       $("results").hidden = true;
       note("status", "Searching…");
       try {
-        const found = await api("/api/search?q=" + encodeURIComponent(q));
+        const place = await locate(q);
+        if (id !== searchRequest) return;
+        if (place?.kind === "address") { note("status", ""); return openLead({ type: "address", address: q }); }
+        const found = await api("/api/search?" + new URLSearchParams({ q, ...(place && { location: JSON.stringify(place) }) }));
         if (id !== searchRequest) return;
         lastQuery = q;
         showResults(found);
@@ -496,7 +555,7 @@
       note("status", "");
       $("q").focus();
     });
-    api("/api/health").then(h => {
+    config.then(h => {
       banner(h.mock_schools, h.mock_location);
       // These two searches only do something special when the backend is fully in mock mode.
       if (h.mock_schools && h.mock_location) document.querySelectorAll("[data-mock]").forEach(b => { b.hidden = false; });
@@ -545,6 +604,8 @@
       const job = pending;
       $("leadBtn").disabled = true;
       try {
+        // Only the address search needs a location; the other forms still work without one.
+        lead.location = await locate(lead.address).catch(err => { if (job.type === "address") throw err; return null; });
         const res = job.type === "address"
           ? await post("/api/find-schools", lead)
           : await post("/api/leads", { ...lead, school_id: job.school?.id, search_query: job.type === "agent" ? `${lastQuery} (asked to talk about homes in this area)` : lastQuery });
@@ -556,7 +617,7 @@
         else openSchool(job.school);
       } catch (err) {
         if (Array.isArray(err.detail))
-          fieldErrors(Object.fromEntries(err.detail.map(d => [d.loc.at(-1), d.msg.replace(/^Value error, /, "")])));
+          fieldErrors(Object.fromEntries(err.detail.map(d => [d.loc[1], d.msg.replace(/^Value error, /, "")])));
         else fieldErrors({ _form: err.message });
       } finally { $("leadBtn").disabled = false; }
     });

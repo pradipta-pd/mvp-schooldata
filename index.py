@@ -4,7 +4,7 @@ School Information page - backend MVP (Option B: SchoolDigger Pro + free NCES da
 
 What it does
 ------------
-* Geocodes the visitor's search (address, city or zip) with the Google Geocoding API.
+* Takes the visitor's search (address, city or zip) already geocoded by Google in the browser.
 * Finds schools with the SchoolDigger API (Pro plan):
     - address search -> schools NEAR the address (radius search), NOT zoned schools
     - city / zip     -> schools in that city / zip
@@ -38,8 +38,8 @@ Environment variables (all optional; read from the .env file next to this file)
     Missing SchoolDigger keys -> mock schools. Missing Google key -> every search is
     treated as downtown Miami. Missing notification settings -> notification skipped.
 
-    GOOGLE_MAPS_API_KEY        Google server key: Geocoding API + Places API (New). Must not have
-                               "Websites" (referrer) restrictions; restrict by server IP instead
+    GOOGLE_MAPS_API_KEY        Google BROWSER key, visible to visitors: always restrict it to our website.
+                               Needs Maps JavaScript API, Geocoding API and Places API (New)
     SCHOOLDIGGER_APP_ID        SchoolDigger appID
     SCHOOLDIGGER_APP_KEY       SchoolDigger appKey
     SCHOOLDIGGER_BASE_URL      default https://api.schooldigger.com/v3.1
@@ -58,7 +58,7 @@ Endpoints
     GET  /                          The School Information page (index.html)
     POST /api/find-schools          Lead form + address -> lead token + nearby schools
     GET  /api/search?q=...          City or zip browse (public list, no details)
-    GET  /api/autocomplete?q=...    Address suggestions while typing (Google Places)
+    GET  /api/config                Google browser key and mock flags for the page
     POST /api/leads                 Lead form for the city/zip flow -> lead token
     GET  /api/schools/{school_id}   Full school details (header X-Lead-Token required)
     GET  /api/health                Status and which integrations are live
@@ -79,14 +79,14 @@ from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 import httpx
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 # --------------------------------------------------------------------------------------
 # Configuration
@@ -165,7 +165,6 @@ class TTLCache:
 
 
 sd_cache = TTLCache(SD_CACHE_SECONDS)
-geo_cache = TTLCache(30 * 24 * 3600)
 district_cache = TTLCache(30 * 24 * 3600)
 
 # --------------------------------------------------------------------------------------
@@ -272,6 +271,18 @@ def normalize_us_phone(raw: str) -> str:
     return "+1" + digits
 
 
+class Location(BaseModel):
+    """A Google geocoding result, sent by the browser."""
+    kind: Literal["address", "city", "zip", "other"]
+    formatted_address: str = Field(..., min_length=2, max_length=300)
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
+    state: Optional[str] = Field(None, pattern=r"^[A-Z]{2}$")
+    city: Optional[str] = Field(None, max_length=100)
+    zip: Optional[str] = Field(None, pattern=r"^\d{5}$")
+    partial_match: bool = False
+
+
 class LeadIn(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     email: str = Field(..., max_length=254)
@@ -279,6 +290,7 @@ class LeadIn(BaseModel):
     address: Optional[str] = Field(None, max_length=300)
     consent_contact: bool = Field(..., description="Visitor agrees to be contacted by a Realtor.")
     consent_sms: bool = Field(False, description="Visitor agrees to receive text messages (TCPA).")
+    location: Optional[Location] = Field(None, description="Google's result for the address.")
 
     @field_validator("full_name")
     @classmethod
@@ -319,100 +331,26 @@ class SchoolClickLeadIn(LeadIn):
 
 
 # --------------------------------------------------------------------------------------
-# Google geocoding: decides whether the input is an address, a city or a zip,
-# and catches typos (no result -> "check your spelling" state).
+# Location: the visitor's browser asks Google (the key is restricted to our website, which
+# Google only accepts from a browser) and sends the result here with the search.
 # --------------------------------------------------------------------------------------
 
 http: httpx.AsyncClient | None = None
 
 
-async def geocode(query: str) -> dict:
-    q = " ".join((query or "").split())
-    if len(q) < 3:
-        raise ApiError(422, "invalid_input", "Enter an address, city or zip code.")
-    cached = geo_cache.get(q.lower())
-    if cached:
-        return cached
-
+def resolve_location(query: str, location: Location | None) -> dict:
+    """The location the browser got from Google, or a mock one when no Google key is set."""
     if MOCK_LOCATION:
         # Real schools + fake location: refuse other places instead of returning Miami schools for them.
-        if not MOCK_SCHOOLS and not re.search(r"miami|\b331\d\d\b", q, re.I):
+        if not MOCK_SCHOOLS and not re.search(r"miami|\b331\d\d\b", query, re.I):
             raise ApiError(503, "geocoding_not_configured",
                            "Only Miami searches work until GOOGLE_MAPS_API_KEY is set.")
-        result = mock_geocode(q)
-    else:
-        r = await http.get(
-            "https://maps.googleapis.com/maps/api/geocode/json",
-            params={"address": q, "components": "country:US", "key": GOOGLE_KEY},
-        )
-        r.raise_for_status()
-        data = r.json()
-        status = data.get("status")
-        # Check for a failed request first: those also have no results, but the address isn't the problem.
-        if status not in ("OK", "ZERO_RESULTS"):
-            log.error("Geocoding error: %s %s", status, data.get("error_message"))
-            raise ApiError(502, "geocoding_unavailable", "Location search is unavailable. Please try again.")
-        if not data.get("results"):
-            raise ApiError(422, "invalid_input",
-                           "We couldn't find that location. Please check the spelling and try again.")
-        result = parse_google_result(data["results"][0])
-
-    geo_cache.set(q.lower(), result)
-    return result
-
-
-async def autocomplete(text: str) -> list[str]:
-    """Address suggestions from Places API (New). Never raises: typing a full address must still work.
-    Not cached, because Google's terms don't allow storing suggestions."""
-    if MOCK_LOCATION:
-        return []
-    try:
-        r = await http.post(
-            "https://places.googleapis.com/v1/places:autocomplete",
-            headers={"X-Goog-Api-Key": GOOGLE_KEY,
-                     "X-Goog-FieldMask": "suggestions.placePrediction.text.text"},
-            json={"input": text, "includedRegionCodes": ["us"]},
-        )
-        if r.status_code != 200:
-            log.error("Places autocomplete error %s: %s", r.status_code, r.text[:300])
-            return []
-        return [s["placePrediction"]["text"]["text"] for s in r.json().get("suggestions") or []
-                if "placePrediction" in s]
-    except (httpx.HTTPError, ValueError, KeyError) as exc:
-        log.error("Places autocomplete failed: %s", type(exc).__name__)
-        return []
-
-
-def parse_google_result(res: dict) -> dict:
-    types = set(res.get("types", []))
-    comps = {t: c for c in res.get("address_components", []) for t in c.get("types", [])}
-
-    def short(t: str) -> str | None:
-        return comps[t]["short_name"] if t in comps else None
-
-    def long(t: str) -> str | None:
-        return comps[t]["long_name"] if t in comps else None
-
-    if "postal_code" in types:
-        kind = "zip"
-    elif types & {"locality", "sublocality", "administrative_area_level_3", "neighborhood"}:
-        kind = "city"
-    elif types & {"street_address", "premise", "subpremise", "route", "establishment", "point_of_interest"}:
-        kind = "address"
-    else:
-        kind = "other"  # state, county, country: too broad for this page
-
-    loc = res["geometry"]["location"]
-    return {
-        "kind": kind,
-        "formatted_address": res.get("formatted_address"),
-        "lat": loc["lat"],
-        "lng": loc["lng"],
-        "state": short("administrative_area_level_1"),
-        "city": long("locality") or long("sublocality") or long("administrative_area_level_3"),
-        "zip": short("postal_code"),
-        "partial_match": bool(res.get("partial_match")),
-    }
+        return mock_geocode(" ".join(query.split()))
+    if location is None:
+        raise ApiError(422, "location_required", "Please search from the School Information page.")
+    if (location.kind == "zip" and not location.zip) or (location.kind == "city" and not location.city):
+        raise ApiError(422, "invalid_input", "Please enter a street address, city or zip code.")
+    return location.model_dump()
 
 
 # --------------------------------------------------------------------------------------
@@ -735,28 +673,34 @@ async def health() -> dict:
 @app.post("/api/find-schools")
 async def find_schools(body: FindSchoolsIn, request: Request, bg: BackgroundTasks) -> dict:
     """Main flow: lead form (name, email, phone, residential address) + 'Find Schools'."""
-    geo = await geocode(body.address)
+    geo = resolve_location(body.address, body.location)
     if geo["kind"] != "address":
         raise ApiError(422, "address_required", "Please enter your full street address.")
     results = await run_search(geo)
     ip, ua = client_info(request)
     saved = save_lead(body, geo, "find_schools", body.address, ip, ua)
-    bg.add_task(notify_new_lead, saved["id"], body.model_dump(exclude={"consent_contact"}),
+    bg.add_task(notify_new_lead, saved["id"], body.model_dump(exclude={"consent_contact", "location"}),
                 f"Searched schools near {geo['formatted_address']}.")
     return {"lead_token": saved["token"], "lead_token_expires": saved["expires"], **results}
 
 
-@app.get("/api/autocomplete")
-async def address_suggestions(q: str = Query(..., min_length=3, max_length=200)) -> dict:
-    """Address suggestions while the visitor types. Keeps the Google key on the server."""
-    return {"suggestions": await autocomplete(" ".join(q.split()))}
+@app.get("/api/config")
+async def page_config() -> dict:
+    """What the page needs at startup. The Google key is public by design: it is restricted to our website."""
+    return {"google_maps_key": None if MOCK_LOCATION else GOOGLE_KEY,
+            "mock_schools": MOCK_SCHOOLS, "mock_location": MOCK_LOCATION}
 
 
 @app.get("/api/search")
 async def search(q: str = Query(..., min_length=3, max_length=200,
-                                description="City (e.g. 'Miami, FL') or 5-digit zip code")) -> dict:
+                                description="City (e.g. 'Miami, FL') or 5-digit zip code"),
+                 location: str | None = Query(None, max_length=1000, description="Google's result, as JSON")) -> dict:
     """Public browse by city or zip. Lists only; details need a lead token."""
-    geo = await geocode(q)
+    try:
+        place = Location.model_validate_json(location) if location else None
+    except ValidationError:
+        raise ApiError(422, "invalid_input", "We couldn't use that location. Please try another search.")
+    geo = resolve_location(q, place)
     if geo["kind"] == "address":
         raise ApiError(422, "use_find_schools",
                        "To search by street address, please fill in the form.", {"redirect": "find_schools"})
@@ -769,14 +713,14 @@ async def create_lead(body: SchoolClickLeadIn, request: Request, bg: BackgroundT
     geo = None
     if body.address:
         try:
-            geo = await geocode(body.address)
+            geo = resolve_location(body.address, body.location)
         except ApiError:
             geo = None  # address is optional here; keep the lead even if it doesn't geocode
     ip, ua = client_info(request)
     saved = save_lead(body, geo, "school_click", body.search_query, ip, ua)
     ctx = f"Clicked a school while browsing '{body.search_query or '-'}'."
     bg.add_task(notify_new_lead, saved["id"],
-                body.model_dump(exclude={"consent_contact", "school_id", "search_query"}), ctx)
+                body.model_dump(exclude={"consent_contact", "location", "school_id", "search_query"}), ctx)
     return {"lead_token": saved["token"], "lead_token_expires": saved["expires"]}
 
 
