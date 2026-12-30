@@ -7,7 +7,8 @@ What it does
 * Takes the visitor's search (address, city or zip) already geocoded by Google in the browser.
 * Finds schools with the SchoolDigger API (Pro plan):
     - address search -> schools NEAR the address (radius search), NOT zoned schools
-    - city / zip     -> schools in that city / zip
+    - zip            -> schools NEAR the center of the zip, including neighboring zips
+    - city           -> schools in that city
   Results are grouped into Elementary, Middle, High, Charter and Private, with map markers.
 * Looks up the public school district for an address with the free NCES EDGE
   school district boundary service (public domain).
@@ -68,6 +69,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -112,6 +114,7 @@ NCES_DISTRICT_URL = env(
     "EDGE_SCHOOLDISTRICT_TL25_SY2425/MapServer/1",
 ).rstrip("/")
 RADIUS_MILES = float(env("SEARCH_RADIUS_MILES", "5") or 5)
+MAX_ZIP_RADIUS_MILES = 25
 DB_PATH = env("DATABASE_PATH", "leads.db")
 LEAD_TOKEN_DAYS = 30
 SD_CACHE_SECONDS = 23 * 3600  # SchoolDigger terms: cache max 24 hours
@@ -122,6 +125,11 @@ MOCK_LOCATION = _FORCE_MOCK or not GOOGLE_KEY  # without Google, every search is
 
 ZONING_DISCLAIMER = (
     "Schools shown are near this address and may not be the schools it is zoned for. "
+    "Please confirm school assignment with the school district."
+)
+
+ZIP_DISCLAIMER = (
+    "Schools shown are in or near this ZIP code and may not be the schools a home there is zoned for. "
     "Please confirm school assignment with the school district."
 )
 
@@ -280,6 +288,7 @@ class Location(BaseModel):
     city: Optional[str] = Field(None, max_length=100)
     zip: Optional[str] = Field(None, pattern=r"^\d{5}$")
     partial_match: bool = False
+    extent_miles: Optional[float] = Field(None, ge=0, description="Distance from the center to the edge of the area.")
 
 
 class LeadIn(BaseModel):
@@ -375,14 +384,22 @@ async def sd_get(path: str, params: dict) -> dict:
     return data
 
 
-async def sd_schools_for_level(geo: dict, level: str) -> list[dict]:
-    """One SchoolDigger call per level. Address = radius search (Pro); city/zip = filter."""
-    params: dict[str, Any] = {"level": level, "perPage": 50, "page": 1}
+def search_radius(geo: dict) -> float | None:
+    """Miles for a radius search, or None for a city. A large (rural) zip gets a wider circle to cover it."""
     if geo["kind"] == "address":
+        return RADIUS_MILES
+    if geo["kind"] == "zip":
+        return max(RADIUS_MILES, min(math.ceil(geo.get("extent_miles") or 0), MAX_ZIP_RADIUS_MILES))
+    return None
+
+
+async def sd_schools_for_level(geo: dict, level: str) -> list[dict]:
+    """One SchoolDigger call per level. Address/zip = radius search (Pro); city = filter."""
+    params: dict[str, Any] = {"level": level, "perPage": 50, "page": 1}
+    radius = search_radius(geo)
+    if radius:
         params.update(nearLatitude=geo["lat"], nearLongitude=geo["lng"],
-                      distanceMiles=RADIUS_MILES, sortBy="distance")
-    elif geo["kind"] == "zip":
-        params.update(st=geo["state"], zip=geo["zip"])
+                      distanceMiles=radius, sortBy="distance")
     elif geo["kind"] == "city":
         params.update(st=geo["state"], city=geo["city"])
     if MOCK_SCHOOLS:
@@ -417,6 +434,7 @@ def normalize_school(s: dict) -> dict:
         "is_magnet": yes(s.get("isMagnetSchool")),
         "address": ", ".join(p for p in [addr.get("street"), addr.get("city"),
                                           f"{addr.get('state') or ''} {addr.get('zip') or ''}".strip()] if p),
+        "zip": str(addr.get("zip") or "")[:5] or None,
         "lat": ll.get("latitude"),
         "lng": ll.get("longitude"),
         "distance_miles": round(s["distance"], 2) if isinstance(s.get("distance"), (int, float)) else None,
@@ -445,7 +463,7 @@ def group_schools(raw_by_level: dict[str, list[dict]], kind: str) -> dict:
             else:
                 groups[level.lower()].append(s)
     sort_key = (lambda s: (s["distance_miles"] is None, s["distance_miles"] or 0, s["name"] or "")) \
-        if kind == "address" else (lambda s: s["name"] or "")
+        if kind in ("address", "zip") else (lambda s: s["name"] or "")
     for k in groups:
         groups[k].sort(key=sort_key)
     return groups
@@ -514,14 +532,15 @@ async def run_search(geo: dict) -> dict:
             "type": geo["kind"],
             "formatted_address": geo["formatted_address"],
             "center": {"lat": geo["lat"], "lng": geo["lng"]},
-            "radius_miles": RADIUS_MILES if geo["kind"] == "address" else None,
+            "zip": geo["zip"] if geo["kind"] == "zip" else None,
+            "radius_miles": search_radius(geo),
             "did_you_mean": geo["formatted_address"] if geo.get("partial_match") else None,
         },
         "school_districts": districts,
         "no_results": not all_schools,
         "message": ("We couldn't find school information for this location. Try a nearby address or zip code."
                     if not all_schools else None),
-        "disclaimer": ZONING_DISCLAIMER if geo["kind"] == "address" else None,
+        "disclaimer": {"address": ZONING_DISCLAIMER, "zip": ZIP_DISCLAIMER}.get(geo["kind"]),
         "counts": {k: len(v) for k, v in groups.items()},
         "schools": groups,
         "map_markers": markers,
@@ -784,7 +803,7 @@ def mock_geocode(q: str) -> dict:
 def mock_school_list(geo: dict, level: str) -> list[dict]:
     if geo.get("_empty"):
         return []
-    center = (geo["lat"], geo["lng"]) if geo["kind"] == "address" else None
+    center = (geo["lat"], geo["lng"]) if search_radius(geo) else None
     return [_mock_record(r, center) for r in _MOCK_SCHOOLS if r[2] == level]
 
 

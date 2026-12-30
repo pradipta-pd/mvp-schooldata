@@ -286,7 +286,7 @@
   <main class="wrap">
     <section class="search-card">
       <h2>Where is the home?</h2>
-      <p>Enter a full street address to see the schools closest to it. A city or ZIP code shows all the schools in that area.</p>
+      <p>Enter a street address or ZIP code to see the closest schools. A city shows all the schools in that city.</p>
       <form class="search" id="searchForm">
         <div class="search-field has-suggest">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
@@ -437,8 +437,15 @@
         formatted_address: r.formatted_address, lat: r.geometry.location.lat(), lng: r.geometry.location.lng(),
         state: part("administrative_area_level_1", "short_name"),
         city: part("locality") || part("sublocality") || part("administrative_area_level_3"),
-        zip: part("postal_code"), partial_match: !!r.partial_match
+        zip: part("postal_code"), partial_match: !!r.partial_match, extent_miles: extentMiles(r.geometry)
       };
+    }
+    function extentMiles({ location, bounds }) {  // center to the farthest corner; only areas such as a ZIP have bounds
+      if (!bounds) return null;
+      const lat = location.lat(), lng = location.lng(), ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
+      const y = Math.max(Math.abs(ne.lat() - lat), Math.abs(lat - sw.lat())) * 69;
+      const x = Math.max(Math.abs(ne.lng() - lng), Math.abs(lng - sw.lng())) * 69 * Math.cos(lat * Math.PI / 180);
+      return Math.hypot(x, y);
     }
     const located = new Map();
     async function locate(address) {
@@ -622,17 +629,17 @@
       $("ctaNote").textContent = "";
       banner(d.mock_data, d.mock_location);
       if (d.no_results) { $("results").hidden = true; return note("status", d.message); }
-      const s = d.search, near = s.type === "address";
+      const s = d.search, near = s.type !== "city", isAddress = s.type === "address";
       note("status", s.did_you_mean ? `Showing results for ${s.did_you_mean}. Not right? Check your spelling and search again.` : "");
-      $("resultsTitle").textContent = (near ? "Schools near " : "Schools in ") + s.formatted_address;
+      $("resultsTitle").textContent = (isAddress ? "Schools near " : near ? "Schools in and near " : "Schools in ") + s.formatted_address;
       const districts = (d.school_districts || []).map(x => `${x.name} (grades ${x.grades})`).join("; ");
-      $("resultsSub").textContent = [near && `Within ${s.radius_miles} miles`, districts && `School district: ${districts}`].filter(Boolean).join(" · ");
+      $("resultsSub").textContent = [near && `Within ${s.radius_miles} miles${isAddress ? "" : ` of the center of ${s.zip}`}`, districts && `School district: ${districts}`].filter(Boolean).join(" · ");
       $("attribution").textContent = d.attribution;
       const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
       $("filter").replaceChildren(el("option", { value: "all", textContent: `All schools (${total})` }),
         ...Object.entries(GROUPS).map(([k, label]) => el("option", { value: k, textContent: `${label} (${d.counts[k]})` })));
       $("legend").replaceChildren(...Object.entries(GROUPS).map(([k, label]) => legendItem(label, `var(--${k})`)),
-        ...(near ? [legendItem("Address", "var(--ink)")] : []));
+        ...(isAddress ? [legendItem("Address", "var(--ink)")] : []));
       $("results").hidden = false;
       render();
     }
@@ -646,16 +653,16 @@
 
     const PER_GROUP = 5;  // a city can return 200 schools, so long groups start collapsed
     function render() {
-      const near = data.search.type === "address";
+      const place = { address: "near this address", zip: "in and near this ZIP code" }[data.search.type] || "in this area";
       const shown = Object.keys(GROUPS).filter(k => (filter === "all" || filter === k) && data.schools[k].length);
       const isOther = k => k === "charter" || k === "private";
       const zoned = shown.filter(k => !isOther(k)), other = shown.filter(isOther), nodes = [];
       if (zoned.length) nodes.push(
-        el("h3", { className: "section-title", textContent: near ? "Public schools near this address" : "Public schools in this area" }),
+        el("h3", { className: "section-title", textContent: `Public schools ${place}` }),
         el("p", { className: "sub", textContent: data.disclaimer || "Search a street address to see distances. Always verify school assignment with the district." }),
         ...zoned.map(group));
       if (other.length) nodes.push(el("section", { className: "other" },
-        el("h3", { textContent: near ? "Other options near this address" : "Other options in this area" }),
+        el("h3", { textContent: `Other options ${place}` }),
         el("p", {}, "Charter and private schools are ", el("b", { textContent: "not assigned by attendance zone" }), ". Admission is typically by application or enrollment."),
         ...other.map(group)));
       $("list").replaceChildren(...(nodes.length ? nodes : [el("p", { textContent: "No schools of this type were found here." })]));
@@ -692,6 +699,7 @@
           el("span", {}, el("strong", { textContent: s.name }), el("span", { className: "kind", textContent: `${GROUPS[k]} · Grades ${s.grades}` }))),
         el("span", { className: "addr", textContent: s.address }),
         el("span", { className: other ? "pill outline" : "pill", textContent: other ? "Not a zoned school" : "Public school" }),
+        data.search.zip && s.zip === data.search.zip ? el("span", { className: "pill outline", textContent: `In ${s.zip}` }) : null,
         s.is_magnet ? el("span", { className: "pill outline", textContent: "Magnet" }) : null,
         el("span", { className: "school-foot" }, rating(s.rank_stars),
           el("span", { textContent: s.distance_miles != null ? `${s.distance_miles} mi away` : s.students ? `${s.students.toLocaleString()} students` : "" }),

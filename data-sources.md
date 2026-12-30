@@ -134,6 +134,7 @@ All NCES data is public domain: can be stored, combined and shown behind a lead 
 1. **Data source: Option B.** SchoolDigger Pro ($89/month + usage) plus free NCES data. Client decision after reviewing the assessment report.
 2. **No zoned schools at launch.** Address searches show **"Schools near this address"** plus the school district, with the note: *"Schools shown are near this address and may not be the schools it is zoned for. Please confirm school assignment with the school district."*
 3. **Mandatory lead form stays** (name, email, phone, residential address), shown before school details. Changed 2026-12-30: it no longer appears before address search results.
+   - **ZIP searches (changed 2026-12-30, client request):** show schools within the search radius of the ZIP center, nearest first, including neighboring ZIPs; schools inside the ZIP are labelled. Large ZIPs get a wider radius (up to 25 miles). City searches still list only schools in that city.
 4. **GreatSchools rejected:** no zoned schools in NearbySchools, and its terms conflict with the mandatory form and marketing follow-up.
 5. **ATTOM deferred:** revisit if the client later requires zoned schools (from $500/month, contract needed).
 6. **No scraping** of gradeschools.net or GreatSchools.
