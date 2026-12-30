@@ -56,10 +56,9 @@ Environment variables (all optional; read from the .env file next to this file)
 Endpoints
 ---------
     GET  /                          The School Information page (index.html)
-    POST /api/find-schools          Lead form + address -> lead token + nearby schools
-    GET  /api/search?q=...          City or zip browse (public list, no details)
+    GET  /api/search?q=...          Address, city or zip search (public list, no details)
     GET  /api/config                Google browser key and mock flags for the page
-    POST /api/leads                 Lead form for the city/zip flow -> lead token
+    POST /api/leads                 Lead form, shown when a school is opened -> lead token
     GET  /api/schools/{school_id}   Full school details (header X-Lead-Token required)
     GET  /api/health                Status and which integrations are live
 """
@@ -321,10 +320,6 @@ class LeadIn(BaseModel):
         return v
 
 
-class FindSchoolsIn(LeadIn):
-    address: str = Field(..., min_length=5, max_length=300)
-
-
 class SchoolClickLeadIn(LeadIn):
     school_id: Optional[str] = None
     search_query: Optional[str] = None
@@ -491,7 +486,7 @@ async def districts_for_point(lat: float, lng: float) -> list[dict]:
 
 
 # --------------------------------------------------------------------------------------
-# Search (shared by both flows)
+# Search
 # --------------------------------------------------------------------------------------
 
 
@@ -670,20 +665,6 @@ async def health() -> dict:
     }
 
 
-@app.post("/api/find-schools")
-async def find_schools(body: FindSchoolsIn, request: Request, bg: BackgroundTasks) -> dict:
-    """Main flow: lead form (name, email, phone, residential address) + 'Find Schools'."""
-    geo = resolve_location(body.address, body.location)
-    if geo["kind"] != "address":
-        raise ApiError(422, "address_required", "Please enter your full street address.")
-    results = await run_search(geo)
-    ip, ua = client_info(request)
-    saved = save_lead(body, geo, "find_schools", body.address, ip, ua)
-    bg.add_task(notify_new_lead, saved["id"], body.model_dump(exclude={"consent_contact", "location"}),
-                f"Searched schools near {geo['formatted_address']}.")
-    return {"lead_token": saved["token"], "lead_token_expires": saved["expires"], **results}
-
-
 @app.get("/api/config")
 async def page_config() -> dict:
     """What the page needs at startup. The Google key is public by design: it is restricted to our website."""
@@ -693,23 +674,19 @@ async def page_config() -> dict:
 
 @app.get("/api/search")
 async def search(q: str = Query(..., min_length=3, max_length=200,
-                                description="City (e.g. 'Miami, FL') or 5-digit zip code"),
+                                description="Street address, city (e.g. 'Miami, FL') or 5-digit zip code"),
                  location: str | None = Query(None, max_length=1000, description="Google's result, as JSON")) -> dict:
-    """Public browse by city or zip. Lists only; details need a lead token."""
+    """Public search by address, city or zip. Lists only; details need a lead token."""
     try:
         place = Location.model_validate_json(location) if location else None
     except ValidationError:
         raise ApiError(422, "invalid_input", "We couldn't use that location. Please try another search.")
-    geo = resolve_location(q, place)
-    if geo["kind"] == "address":
-        raise ApiError(422, "use_find_schools",
-                       "To search by street address, please fill in the form.", {"redirect": "find_schools"})
-    return await run_search(geo)
+    return await run_search(resolve_location(q, place))
 
 
 @app.post("/api/leads")
 async def create_lead(body: SchoolClickLeadIn, request: Request, bg: BackgroundTasks) -> dict:
-    """City/zip flow: visitor clicks a school, fills the lead form, gets a token."""
+    """Visitor clicks a school (or asks for a Realtor), fills the lead form, gets a token."""
     geo = None
     if body.address:
         try:
@@ -726,7 +703,7 @@ async def create_lead(body: SchoolClickLeadIn, request: Request, bg: BackgroundT
 
 @app.get("/api/schools/{school_id}")
 async def school_details(school_id: str, x_lead_token: str | None = Header(None)) -> dict:
-    """Full details for the lightbox. Requires the token from /api/find-schools or /api/leads."""
+    """Full details for the lightbox. Requires the token from /api/leads."""
     if not re.fullmatch(r"[0-9A-Za-z]{6,20}", school_id):
         raise ApiError(422, "invalid_input", "Invalid school ID.")
     lead = lead_from_token(x_lead_token)

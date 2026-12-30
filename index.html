@@ -523,7 +523,6 @@
     $("searchForm").addEventListener("submit", async e => {
       e.preventDefault();
       const q = $("q").value.trim();
-      if (/^\d+\s+\S+/.test(q)) return openLead({ type: "address", address: q });
       const id = ++searchRequest;
       $("searchBtn").disabled = true;
       $("results").hidden = true;
@@ -531,16 +530,13 @@
       try {
         const place = await locate(q);
         if (id !== searchRequest) return;
-        if (place?.kind === "address") { note("status", ""); return openLead({ type: "address", address: q }); }
         const found = await api("/api/search?" + new URLSearchParams({ q, ...(place && { location: JSON.stringify(place) }) }));
         if (id !== searchRequest) return;
         lastQuery = q;
         showResults(found);
       } catch (err) {
         if (id !== searchRequest) return;
-        note("status", "");
-        if (err.redirect === "find_schools") openLead({ type: "address", address: q });
-        else note("status", err.message, true);
+        note("status", err.message, true);
       } finally { if (id === searchRequest) $("searchBtn").disabled = false; }
     });
     $("samples").addEventListener("click", e => {
@@ -562,12 +558,14 @@
     }).catch(() => { });
 
     /* ---------- Lead form ---------- */
+    let prefilled = "";
     function openLead(p) {
       pending = p;
-      const address = p.type === "address", agent = p.type === "agent";
-      $("leadTitle").textContent = address ? "Tell us about you to see nearby schools" : agent ? "Talk to a local Realtor" : `See details for ${p.school.name}`;
-      $("leadBtn").textContent = address ? "Find schools" : agent ? "Contact me" : "View school";
-      if (address) form.elements.address.value = p.address;
+      const agent = p.type === "agent", address = form.elements.address;
+      $("leadTitle").textContent = agent ? "Talk to a local Realtor" : `See details for ${p.school.name}`;
+      $("leadBtn").textContent = agent ? "Contact me" : "View details";
+      // Start from the searched address, but never replace one the visitor typed here.
+      if (address.value === prefilled) address.value = prefilled = data?.search.type === "address" ? lastQuery : "";
       clearErrors();
       $("leadDialog").showModal();
     }
@@ -604,16 +602,12 @@
       const job = pending;
       $("leadBtn").disabled = true;
       try {
-        // Only the address search needs a location; the other forms still work without one.
-        lead.location = await locate(lead.address).catch(err => { if (job.type === "address") throw err; return null; });
-        const res = job.type === "address"
-          ? await post("/api/find-schools", lead)
-          : await post("/api/leads", { ...lead, school_id: job.school?.id, search_query: job.type === "agent" ? `${lastQuery} (asked to talk about homes in this area)` : lastQuery });
+        lead.location = await locate(lead.address).catch(() => null);  // the lead is still useful without a location
+        const res = await post("/api/leads", { ...lead, school_id: job.school?.id, search_query: job.type === "agent" ? `${lastQuery} (asked to talk about homes in this area)` : lastQuery });
         token = res.lead_token;
         sessionStorage.setItem("leadToken", token);
         $("leadDialog").close();
-        if (job.type === "address") { $("q").value = lead.address; lastQuery = lead.address; showResults(res); }
-        else if (job.type === "agent") $("ctaNote").textContent = "Thank you. Your request has been sent.";
+        if (job.type === "agent") $("ctaNote").textContent = "Thank you. Your request has been sent.";
         else openSchool(job.school);
       } catch (err) {
         if (Array.isArray(err.detail))

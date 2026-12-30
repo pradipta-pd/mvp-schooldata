@@ -14,7 +14,7 @@
 | Requirement | Detail |
 |---|---|
 | Search input | Address, city or zip code. Address autocomplete through the Google API already used for home values. Must work for **any** address, not only listed homes. |
-| Lead capture | Visitor enters full name, email, phone and residential address, then clicks **Find Schools**. In the city/zip flow, the form appears when a school is clicked. |
+| Lead capture | Visitor enters full name, email, phone and residential address, in a form that appears when a school is clicked. Search results (address, city or zip) are shown without the form. |
 | Results | Elementary, middle and high schools; charter schools; private schools; map of all schools beside the list. |
 | School details | Shown in a **centered lightbox** (not a right-side panel). Remove the second lead form inside the details view. |
 | Empty / error states | "No information" message; "check your spelling" message for typos. |
@@ -133,7 +133,7 @@ All NCES data is public domain: can be stored, combined and shown behind a lead 
 
 1. **Data source: Option B.** SchoolDigger Pro ($89/month + usage) plus free NCES data. Client decision after reviewing the assessment report.
 2. **No zoned schools at launch.** Address searches show **"Schools near this address"** plus the school district, with the note: *"Schools shown are near this address and may not be the schools it is zoned for. Please confirm school assignment with the school district."*
-3. **Mandatory lead form stays** (name, email, phone, residential address before results).
+3. **Mandatory lead form stays** (name, email, phone, residential address), shown before school details. Changed 2026-12-30: it no longer appears before address search results.
 4. **GreatSchools rejected:** no zoned schools in NearbySchools, and its terms conflict with the mandatory form and marketing follow-up.
 5. **ATTOM deferred:** revisit if the client later requires zoned schools (from $500/month, contract needed).
 6. **No scraping** of gradeschools.net or GreatSchools.
@@ -153,7 +153,7 @@ All NCES data is public domain: can be stored, combined and shown behind a lead 
 ### Backend MVP summary
 
 - **Run:** `pip install fastapi uvicorn httpx` then `uvicorn school_finder_backend:app --port 8000`; docs at `/docs`.
-- **Endpoints:** `POST /api/find-schools` (lead + address → token + grouped nearby schools, map markers, district, disclaimer) · `GET /api/search?q=` (city/zip list, no details) · `POST /api/leads` (city/zip flow lead form → token) · `GET /api/schools/{id}` (details, needs `X-Lead-Token`) · `GET /api/health`.
+- **Endpoints:** `GET /api/search?q=` (address/city/zip → grouped schools, map markers, district, disclaimer; no details) · `POST /api/leads` (lead form → token) · `GET /api/schools/{id}` (details, needs `X-Lead-Token`) · `GET /api/health`.
 - **Integrations:** Google Geocoding, SchoolDigger (4 calls per search: Elementary, Middle, High, Private), NCES district boundaries, SQLite leads DB, CRM webhook, SMTP email, Twilio SMS. Missing keys → mock Miami data; missing notification config → skipped and logged.
 - **Tested:** all endpoints and error states in mock mode only.
 
@@ -176,7 +176,7 @@ All NCES data is public domain: can be stored, combined and shown behind a lead 
 - [ ] Attorney review of SchoolDigger terms and privacy policy.
 
 **Production hardening**
-- [ ] Rate limiting and CAPTCHA on `/api/find-schools`.
+- [ ] Rate limiting and CAPTCHA on `/api/search` and `/api/leads`.
 - [ ] Move from SQLite to the client's database; from in-memory cache to Redis for multiple workers.
 - [ ] Connect real CRM webhook, SMTP and Twilio credentials.
 - [ ] Frontend: centered lightbox for details, empty/typo states, map, remove internal demo controls.
